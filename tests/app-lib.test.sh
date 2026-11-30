@@ -152,4 +152,18 @@ reset
 eq "$(ALTER_FAILS=1 app_recover_after_revert D.S.APP 'VERSION$2' 'VERSION$1')" "failed" "a failed ALTER is reported"
 unset -f snow
 
+# app_prefix_taken matches the CLI's boxed 002002 error, also when the box wraps
+# the line between the prefix and "already exists".
+PFX_ERR="$(mktemp)"
+cat > "$PFX_ERR" <<'EOF'
+│ 'USER$SMASON.PUBLIC.SAR_PFX1': 002002 (42710): SQL compilation error:        │
+│ Object 'URL_PREFIX smason-sar-repromote'                                     │
+│ already exists.. Verify privileges                                           │
+EOF
+app_prefix_taken "$PFX_ERR" || fail "a wrapped URL_PREFIX error is a taken prefix"
+echo "002002 (42710): SQL compilation error: Object 'APP' already exists." > "$PFX_ERR"
+! app_prefix_taken "$PFX_ERR" || fail "another object that already exists isn't a taken prefix"
+! app_prefix_taken /nonexistent || fail "no error file means no taken prefix"
+rm -f "$PFX_ERR"
+
 echo "PASS: app-lib"

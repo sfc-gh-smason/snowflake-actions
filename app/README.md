@@ -13,7 +13,7 @@ apps from GitHub. Each one handles one step, and you combine them in your own wo
 
 | Action | What it does |
 |---|---|
-| [`app/preflight`](preflight/action.yml) | Checks the manifest, that the target and any existing service are serverless, and that `url_prefix` is free |
+| [`app/preflight`](preflight/action.yml) | Checks the manifest, that the target and any existing service are serverless, and that no running service uses `url_prefix` |
 | [`app/package`](package/action.yml) | Uploads and builds a new version without touching the running app. Outputs `version` |
 | [`app/promote`](promote/action.yml) | Deploys a version to a target. Outputs `url`, `live-version`, and `reverted` |
 | [`app/preview`](preview/action.yml) | Deploys a pull request to its own app and comments the URL |
@@ -110,7 +110,7 @@ jobs:
 
 This assumes `stage` and `prod` share one artifact repository (set the same `artifact_repo` and `package_name` on both targets). Otherwise prod has no copy of the stage build.
 
-When `version` is set, `app/promote` checks whether the installed Snowflake CLI supports `snow app deploy --promote-only --version` (added in [snowflake-cli#681](https://github.com/snowflake-eng/snowflake-cli/pull/681), not yet released):
+When `version` is set, `app/promote` checks whether the installed Snowflake CLI supports `snow app deploy --promote-only --version` (added in [snowflake-cli#681](https://github.com/snowflake-eng/snowflake-cli/pull/681), merged but not yet released):
 
 - **Supported:** it promotes that exact version through the CLI. Service settings from `app.yml` are applied, and this also works when the service doesn't exist yet.
 - **Older CLI:** the newest version goes through `--promote-only`. An older version goes through `ALTER APPLICATION SERVICE ... UPGRADE TO VERSION`, which changes only the code version and can't create a service. Service settings such as environment variables and integrations aren't reapplied on that path.
@@ -163,7 +163,7 @@ jobs:
           schema: PREVIEWS
 ```
 
-Each PR gets the service `<NAME>_PR_<number>` with URL prefix `<prefix>-pr-<number>`. URL prefixes must be unique in the account and region. Previews can't go in a personal database (`USER$`), because other roles can't be granted access to apps there. A preview is billed for at least one idle hour after its last request.
+Each PR gets the service `<NAME>_PR_<number>` with URL prefix `<prefix>-pr-<number>`. URL prefixes must be unique in the account and region. A PR reopened after its preview was cleaned up can fail with `URL_PREFIX <prefix>-pr-<number> already exists`; see Limitations. Previews can't go in a personal database (`USER$`), because other roles can't be granted access to apps there. A preview is billed for at least one idle hour after its last request.
 
 ## Limitations
 
@@ -171,3 +171,4 @@ Each PR gets the service `<NAME>_PR_<number>` with URL prefix `<prefix>-pr-<numb
 - Event-table metrics and lifecycle events aren't available for serverless apps, so there's no post-deploy health report beyond the health check.
 - With a CLI older than snowflake-cli#681, `app/package` finds the new version by reading the artifact repository after the build.
 - The first serverless deploy in an account can wait up to three hours for a TLS certificate.
+- A dropped service can keep its `url_prefix` reserved, so a new service can't use it. In testing on Snowhouse, prefixes were free right after `DROP` but reserved again a few days later and stayed reserved, even after Snowflake purged the service. `app/preflight` can't see this: it only checks running services. A deploy fails after upload and build with `URL_PREFIX <prefix> already exists`, and `app/promote` and `app/preview` explain it in the summary. Set a new `url_prefix`.

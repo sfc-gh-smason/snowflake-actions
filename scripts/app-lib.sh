@@ -153,9 +153,10 @@ app_apply_preview() {
 }
 
 # Run `snow app deploy` with the given flags and record the result. On success
-# the CLI prints {"message": "App ready at <url>"}. On failure stdout is empty
-# and the reason (for example a failed health check) is only on stderr, so both
-# streams go to the summary. Returns the CLI's exit code.
+# the CLI prints {"message": "App ready at <url>"}. On failure the reason (for
+# example a failed health check) is on stderr; older CLIs leave stdout empty and
+# CLIs with snowflake-eng/snowflake-cli#681 also print {"status": "failed", ...}.
+# Both streams go to the summary. Returns the CLI's exit code.
 # Usage: app_run_deploy <header> [snow app deploy flags...]
 app_run_deploy() {
   local header="$1"
@@ -172,8 +173,20 @@ app_run_deploy() {
     if grep -q 'did not become healthy' "$err"; then
       gha_summary_line "The new version failed its health check and didn't take effect. A rerun deploys the same build again; fix the app or pin a known-good version with app/promote."
     fi
+    if app_prefix_taken "$err"; then
+      gha_summary_line "The url_prefix is reserved. If no running service uses it, a dropped service still holds it: Snowflake doesn't release a prefix reliably after DROP. Set a new url_prefix and deploy again."
+    fi
   fi
   return "$code"
+}
+
+# Succeed when a deploy error says the url_prefix is taken (002002, "Object
+# 'URL_PREFIX <prefix>' already exists"). The CLI wraps errors in a box, so the
+# text is flattened before matching.
+# Usage: app_prefix_taken <stderr-file>
+app_prefix_taken() {
+  [ -f "$1" ] || return 1
+  tr '\n│' '  ' < "$1" | tr -s ' ' | grep -q "URL_PREFIX [^ ']*' already exists"
 }
 
 # Print a field from the JSON the last app_run_deploy printed, or nothing.
